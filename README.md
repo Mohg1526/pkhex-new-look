@@ -1,5 +1,9 @@
 # Showdown+ (PKHeX plugin)
 
+> **Unofficial.** This is a fan-made plugin and download. It is not made, checked or supported by Kaphotics or the PKHeX team, so please don't ask them for help with it. The official PKHeX is at [projectpokemon.org](https://projectpokemon.org/home/files/file/1-pkhex/). It is not connected to Nintendo, Game Freak, The Pokémon Company, Pokémon Showdown or Smogon.
+>
+> Please don't use it to cheat against other people, and never sell edited Pokémon or save files.
+
 A friendlier way to move teams between Pokémon Showdown and your game, for PKHeX 26.07.07.
 
 ## The new look

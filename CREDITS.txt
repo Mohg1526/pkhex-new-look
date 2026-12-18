@@ -6,7 +6,9 @@ This folder has two things in it:
 1. PKHeX 26.07.07 (PKHeX.exe), unchanged.
    Made by Kaphotics (kwsch) and the PKHeX contributors.
    License: GNU General Public License v3.0 or later (see LICENSE.txt).
-   Source code: https://github.com/kwsch/PKHeX
+   Source code for this exact version (26.07.07):
+   https://github.com/kwsch/PKHeX/tree/26.07.07
+   Official download: https://projectpokemon.org/home/files/file/1-pkhex/
 
 2. The "Showdown+" plugin (plugins\ShowdownPlus.dll), which adds the new look,
    Showdown team import and the Team Builder. It is built on PKHeX.Core, so it is
@@ -15,6 +17,14 @@ This folder has two things in it:
    Source code: https://github.com/micah626/pkhex-new-look
 
 Both come with NO WARRANTY. Keep a copy of your save before you change it.
+
+This is an unofficial package. It is not made, checked or supported by
+Kaphotics or the PKHeX team, so please don't ask them for help with it.
+It is also not connected to Pokémon Showdown or Smogon.
+
+Please don't use PKHeX to cheat against other people: don't use heavily
+edited Pokémon in battles or trades with people who don't know about it,
+and never sell edited Pokémon or save files.
 
 
 Battle data used by the plugin
