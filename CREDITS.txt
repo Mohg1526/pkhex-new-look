@@ -14,7 +14,7 @@ This folder has two things in it:
    Showdown team import and the Team Builder. It is built on PKHeX.Core, so it is
    shared under the same license: GNU General Public License v3.0 or later
    (see LICENSE.txt).
-   Source code: https://github.com/micah626/pkhex-new-look
+   Source code: https://github.com/Mohg1526/pkhex-new-look
 
 Both come with NO WARRANTY. Keep a copy of your save before you change it.
 
