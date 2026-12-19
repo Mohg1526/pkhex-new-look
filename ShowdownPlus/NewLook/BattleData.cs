@@ -23,6 +23,7 @@ internal static class BattleData
 {
     private static Dictionary<int, MoveDetail>? MovesById;
     private static Dictionary<int, string>? ItemText;
+    private static Dictionary<int, string>? AbilityText;
     private static Dictionary<string, Dictionary<string, UsageInfo>>? Usage;
     private static readonly object Gate = new();
 
@@ -36,6 +37,7 @@ internal static class BattleData
                 return;
             var moves = new Dictionary<int, MoveDetail>();
             var items = new Dictionary<int, string>();
+            var abilities = new Dictionary<int, string>();
             var usage = new Dictionary<string, Dictionary<string, UsageInfo>>();
             try
             {
@@ -51,6 +53,9 @@ internal static class BattleData
                     }
                     foreach (var i in root.GetProperty("items").EnumerateObject())
                         items[int.Parse(i.Name)] = i.Value.GetString() ?? "";
+                    if (root.TryGetProperty("abilities", out var abs))
+                        foreach (var a in abs.EnumerateObject())
+                            abilities[int.Parse(a.Name)] = a.Value.GetString() ?? "";
                     var sources = root.GetProperty("usageSource");
                     foreach (var gen in root.GetProperty("usage").EnumerateObject())
                     {
@@ -67,6 +72,7 @@ internal static class BattleData
                 // A broken data file only means no "most used" lists; everything else still works.
             }
             ItemText = items;
+            AbilityText = abilities;
             Usage = usage;
             MovesById = moves;
         }
@@ -160,6 +166,13 @@ internal static class BattleData
         return ItemText!.TryGetValue(item, out var t) && t.Length != 0 ? t : null;
     }
 
+    /// <summary>What an ability does, in one line (Pokémon Showdown's short description).</summary>
+    public static string? Ability(int ability)
+    {
+        Load();
+        return AbilityText!.TryGetValue(ability, out var t) && t.Length != 0 ? t : null;
+    }
+
     /// <summary>Usage for this Pokémon: from its own game's era when there is any, otherwise the other one.</summary>
     public static UsageInfo? For(EntityContext context, ushort species, byte form)
     {
@@ -222,6 +235,26 @@ internal static class Sprites
     private static readonly MethodInfo? TypeMethod = TypeSpriteUtil?.GetMethod("GetTypeSpriteIcon", BindingFlags.Public | BindingFlags.Static, [typeof(byte), typeof(byte)]);
     private static readonly Dictionary<(ushort, byte, byte, bool, bool, int), Image?> Cache = [];
     private static readonly Dictionary<int, Image?> TypeCache = [];
+    private static readonly Type? RibbonSpriteUtil = Find("PKHeX.Drawing.Misc.RibbonSpriteUtil");
+    private static readonly MethodInfo? RibbonMethod = RibbonSpriteUtil?.GetMethod("GetRibbonSprite", BindingFlags.Public | BindingFlags.Static, [typeof(string), typeof(int), typeof(int)]);
+    private static readonly MethodInfo? RibbonMethod1 = RibbonSpriteUtil?.GetMethod("GetRibbonSprite", BindingFlags.Public | BindingFlags.Static, [typeof(string)]);
+    private static readonly Dictionary<(string, int), Image?> RibbonCache = [];
+
+    /// <summary>PKHeX's picture of a ribbon or mark (by its property name, like RibbonMarkLunchtime). Counted ribbons pick the picture for that count.</summary>
+    public static Image? Ribbon(string name, int max, int value)
+    {
+        int key = max > 1 ? value : 0;
+        if (RibbonCache.TryGetValue((name, key), out var img))
+            return img;
+        try
+        {
+            img = max > 1 && RibbonMethod is not null
+                ? RibbonMethod.Invoke(null, [name, max, Math.Max(1, value)]) as Image
+                : RibbonMethod1?.Invoke(null, [name]) as Image;
+        }
+        catch { img = null; }
+        return RibbonCache[(name, key)] = img;
+    }
 
     private static Type? Find(string name)
     {

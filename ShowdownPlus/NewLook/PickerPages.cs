@@ -355,28 +355,35 @@ internal sealed class MoveInfoView : Drawn
     }
 }
 
-/// <summary>Held item: the most-used items on this Pokémon first, then everything else.</summary>
+/// <summary>Held item: the most-used items on this Pokémon first, then the rest in groups. Items that do nothing when held are hidden.</summary>
 internal sealed class ItemPage : EditorPage
 {
     private readonly SearchBox search = new("Search items");
-    private readonly Pill all, berries, others;
+    private readonly List<(ItemKind? Kind, Pill Pill)> filters = [];
     private readonly RowList list = new();
     private readonly Card detailCard = new("About this item");
     private readonly ItemInfoView detail = new();
-    private readonly Pill give, none;
-    private int filter; // 0 all, 1 berries, 2 everything but berries
+    private readonly Pill give, none, showAll;
+    private ItemKind? filter; // null: all
+    private bool showNothing;
+    private readonly List<(int Id, string Text, ItemKind[] Kinds)> items;
 
     public ItemPage(EditorScreen ed) : base(ed)
     {
+        items = Shell.Data.Items.Where(c => c.Value != 0).Select(c => (c.Value, c.Text, ItemCatalog.Kinds(c.Value, Pk.Context))).ToList();
         search.Box.TextChanged += (_, _) => Fill(false);
         search.Box.KeyDown += (_, e) => MovesPage.SearchKeys(e, list, () => { if (list.Selected?.Tag is int i) Give(i); });
-        all = W.P("All", PillKind.Dark, (_, _) => SetFilter(0), 14, 40);
-        berries = W.P("Berries", PillKind.Dark, (_, _) => SetFilter(1), 14, 40);
-        others = W.P("Not berries", PillKind.Dark, (_, _) => SetFilter(2), 14, 40);
+        AddFilter(null, "All");
+        foreach (var g in ItemCatalog.Groups)
+            if (items.Any(i => i.Kinds.Contains(g.Kind)))
+                AddFilter(g.Kind, g.Label);
         list.Picked += row => ShowDetail(row.Tag as int? ?? 0);
         list.Activated += row => { if (row.Tag is int i) Give(i); };
         give = W.P("Give it", PillKind.Accent, (_, _) => { if (list.Selected?.Tag is int i) Give(i); }, 16, 48);
         none = W.P("Hold nothing", PillKind.Outline, (_, _) => Give(0), 14, 48);
+        int hidden = items.Count(i => i.Kinds[0] == ItemKind.Nothing);
+        showAll = W.P($"Also show the {hidden} items that do nothing when held", PillKind.Outline, (_, _) => { showNothing = !showNothing; UpdateShowAll(); Fill(false); }, 13, 40);
+        showAll.Visible = hidden != 0;
         detailCard.Controls.AddRange([detail, give, none]);
         detailCard.Layout += (_, _) =>
         {
@@ -386,16 +393,29 @@ internal sealed class ItemPage : EditorPage
             none.SetBounds(r.X + half + 10, r.Bottom - 48, r.Width - half - 10, 48);
             detail.SetBounds(r.X, r.Y, r.Width, give.Top - 12 - r.Y);
         };
-        Controls.AddRange([search, all, berries, others, list, detailCard]);
-        SetFilter(0);
+        Controls.AddRange([search, list, detailCard, showAll]);
+        SetFilter(null);
     }
 
-    private void SetFilter(int f)
+    private void AddFilter(ItemKind? kind, string label)
+    {
+        var p = W.P(label, PillKind.Dark, (_, _) => SetFilter(kind), 14, 38);
+        filters.Add((kind, p));
+        Controls.Add(p);
+    }
+
+    private void UpdateShowAll()
+    {
+        int hidden = items.Count(i => i.Kinds[0] == ItemKind.Nothing);
+        showAll.Text = showNothing ? "✓ Showing items that do nothing too" : $"Also show the {hidden} items that do nothing when held";
+        showAll.Selected = showNothing;
+    }
+
+    private void SetFilter(ItemKind? f)
     {
         filter = f;
-        all.Selected = f == 0;
-        berries.Selected = f == 1;
-        others.Selected = f == 2;
+        foreach (var (k, p) in filters)
+            p.Selected = k == f;
         Fill(false);
     }
 
@@ -408,18 +428,18 @@ internal sealed class ItemPage : EditorPage
     private void Fill(bool keepScroll)
     {
         var query = search.Query;
-        bool Matches(string name) =>
-            (query.Length == 0 || name.Contains(query, StringComparison.OrdinalIgnoreCase))
-            && (filter == 0 || (filter == 1) == name.EndsWith(" Berry", StringComparison.OrdinalIgnoreCase));
-        var allowed = Shell.Data.Items.Where(c => c.Value != 0).ToList();
-        var allowedIds = allowed.Select(c => c.Value).ToHashSet();
+        bool Matches(string name) => query.Length == 0 || name.Contains(query, StringComparison.OrdinalIgnoreCase);
+        bool Visible((int Id, string Text, ItemKind[] Kinds) i) =>
+            (showNothing || i.Kinds[0] != ItemKind.Nothing || i.Id == Pk.HeldItem) && (filter is null || i.Kinds.Contains(filter.Value));
+        var shown = items.Where(i => Visible(i) && Matches(i.Text)).ToList();
         var rows = new List<ListRow>();
         var used = new HashSet<int>();
+
         var usage = BattleData.For(Pk.Context, Pk.Species, Pk.Form);
-        if (usage is not null)
+        if (usage is not null && filter is null)
         {
-            var popular = usage.Items.Select(i => (Id: ItemIds.Local(i.Id, Pk.Context), i.Pct))
-                .Where(i => allowedIds.Contains(i.Id) && Matches(ItemIds.Name(i.Id, Pk.Context))).ToList();
+            var ok = shown.Select(i => i.Id).ToHashSet();
+            var popular = usage.Items.Select(i => (Id: ItemIds.Local(i.Id, Pk.Context), i.Pct)).Where(i => ok.Contains(i.Id)).ToList();
             if (popular.Count != 0)
             {
                 rows.Add(new ListRow { Header = true, Title = $"★ Most used on {SpeciesName}", Sub = $"how many players use it · {usage.Source}" });
@@ -430,16 +450,28 @@ internal sealed class ItemPage : EditorPage
                 }
             }
         }
-        var rest = allowed.Where(c => !used.Contains(c.Value) && Matches(c.Text)).ToList();
-        if (rest.Count != 0)
+        var order = ItemCatalog.Groups.Select(g => g.Kind).Append(ItemKind.Nothing);
+        foreach (var kind in order)
         {
-            rows.Add(new ListRow { Header = true, Title = used.Count == 0 ? "All items A–Z" : "Other items A–Z", Sub = $"{rest.Count}" });
-            foreach (var c in rest)
-                rows.Add(Row(c.Value, null));
+            var part = shown.Where(i => !used.Contains(i.Id) && (filter is null ? i.Kinds[0] == kind : kind == filter.Value)).ToList();
+            if (part.Count == 0)
+                continue;
+            string help = kind == ItemKind.Nothing ? "Poké Balls, medicine, TMs, treasures, evolution stones and so on" : ItemCatalog.Groups.First(g => g.Kind == kind).Help;
+            rows.Add(new ListRow { Header = true, Title = $"{ItemCatalog.Label(kind)}  ({part.Count})", Sub = help });
+            foreach (var i in part)
+                rows.Add(Row(i.Id, null));
         }
+        if (!showNothing && query.Length != 0)
+        {
+            int hiddenHits = items.Count(i => i.Kinds[0] == ItemKind.Nothing && i.Id != Pk.HeldItem && Matches(i.Text));
+            if (hiddenHits != 0)
+                rows.Add(new ListRow { Header = true, Title = $"{hiddenHits} more that do nothing when held are hidden", Sub = "turn on \"Also show\" on the right to see them" });
+        }
+        if (rows.Count == 0)
+            rows.Add(new ListRow { Header = true, Title = "Nothing matches" });
         var previous = list.Selected?.Tag as int?;
         list.SetRows(rows, r => r.Tag is int i && i == (previous ?? Pk.HeldItem), keepScroll);
-        if (list.Selected is null && query.Length != 0)
+        if (list.Selected is null && (query.Length != 0 || filter is not null))
             list.MoveSelection(1);
         ShowDetail(list.Selected?.Tag as int? ?? Pk.HeldItem);
     }
@@ -450,7 +482,8 @@ internal sealed class ItemPage : EditorPage
         return new ListRow
         {
             Title = ItemIds.Name(id, Pk.Context) + (id == Pk.HeldItem ? "   ✓ holding it" : ""),
-            Sub = BattleData.Item(modern),
+            Sub = (ItemCatalog.Primary(id, Pk.Context) == ItemKind.Training ? ItemCatalog.Outside(modern) ?? BattleData.Item(modern) : BattleData.Item(modern) ?? ItemCatalog.Outside(modern))
+                ?? (ItemCatalog.Primary(id, Pk.Context) == ItemKind.Nothing ? "Does nothing when held" : null),
             IconLoader = () => Sprites.Item(modern, Pk.Context),
             Right = right,
             Tag = id,
@@ -478,12 +511,22 @@ internal sealed class ItemPage : EditorPage
         base.OnLayout(levent);
         int right = Math.Min(400, Width * 34 / 100);
         int leftW = Width - right - 20;
-        others.Location = new Point(leftW - others.Width, 0);
-        berries.Location = new Point(others.Left - 6 - berries.Width, 0);
-        all.Location = new Point(berries.Left - 6 - all.Width, 0);
-        search.SetBounds(0, 0, Math.Max(160, all.Left - 12), 40);
-        list.SetBounds(0, 52, leftW, Math.Max(80, Height - 52));
-        detailCard.SetBounds(leftW + 20, 0, right, Math.Min(Height, 420));
+        search.SetBounds(0, 0, leftW, 40);
+        int x = 0, y = 50;
+        foreach (var (_, p) in filters)
+        {
+            if (x > 0 && x + p.Width > leftW)
+            {
+                x = 0;
+                y += p.Height + 6;
+            }
+            p.Location = new Point(x, y);
+            x += p.Width + 6;
+        }
+        int top = y + 38 + 12;
+        list.SetBounds(0, top, leftW, Math.Max(80, Height - top));
+        detailCard.SetBounds(leftW + 20, 0, right, Math.Min(Height - 56, 420));
+        showAll.SetBounds(leftW + 20, detailCard.Bottom + 12, right, 40);
     }
 }
 
@@ -514,31 +557,48 @@ internal sealed class ItemInfoView : Drawn
             Theme.Sprite(g, icon, new RectangleF(0, 0, icon.Width * 2, icon.Height * 2));
             x = icon.Width * 2 + 10;
         }
-        Theme.Text(g, ItemIds.Name(item, context), Theme.F(22, 2), Color.White, new RectangleF(x, 0, Width - x, Math.Max(48, icon?.Height * 2 ?? 0)), StringAlignment.Near);
-        float y = Math.Max(56, (icon?.Height ?? 0) * 2 + 8);
-        var text = BattleData.Item(modern) ?? "No description for this item.";
+        float head = Math.Max(48, icon?.Height * 2 ?? 0);
+        Theme.Text(g, ItemIds.Name(item, context), Theme.F(22, 2), Color.White, new RectangleF(x, 0, Width - x, head - 18), StringAlignment.Near);
+        var kinds = ItemCatalog.Kinds(item, context);
+        Theme.Text(g, string.Join(" · ", kinds.Select(ItemCatalog.Label)), Theme.F(13, 1), Theme.Muted, new RectangleF(x, head - 20, Width - x, 20), StringAlignment.Near);
+        float y = head + 10;
+        var battle = BattleData.Item(modern);
+        var outside = ItemCatalog.Outside(modern);
+        var text = battle is not null && outside is not null ? $"{battle}\n\nOutside battle: {outside}"
+            : battle ?? outside ?? (kinds[0] == ItemKind.Nothing ? "Holding this does nothing. It's used from the bag instead." : "No description for this item.");
         Theme.Text(g, text, Theme.F(15, 0), Color.White, new RectangleF(0, y, Width, Height - y), StringAlignment.Near, StringAlignment.Near, true);
     }
 }
 
-/// <summary>Ability: the species' own abilities (with how often players pick each), or any ability in HaX.</summary>
+/// <summary>Ability: the species' own abilities (with how often players pick each), or any ability in HaX. What each one does shows on the right.</summary>
 internal sealed class AbilityPage : EditorPage
 {
     private readonly RowList list = new();
     private readonly SearchBox search = new("Search every ability");
     private readonly Label note = W.L("", 14, 1, Theme.Muted);
+    private readonly Card detailCard = new("What it does");
+    private readonly AbilityInfoView detail = new();
+    private readonly Pill give;
 
     public AbilityPage(EditorScreen ed) : base(ed)
     {
-        list.Picked += row => { if (row.Tag is int a) Apply(a); };
+        list.Picked += row => ShowDetail(row.Tag as int? ?? Pk.Ability);
         list.Activated += row => { if (row.Tag is int a) Apply(a); };
         search.Box.TextChanged += (_, _) => Fill(false);
-        search.Box.KeyDown += (_, e) => MovesPage.SearchKeys(e, list, () => { });
+        search.Box.KeyDown += (_, e) => MovesPage.SearchKeys(e, list, () => { if (list.Selected?.Tag is int a) Apply(a); });
         search.Visible = Ed.HaX;
         note.Text = Ed.HaX
-            ? "HaX is on, so you can give it any ability. Ones it can't normally have show as not legal."
-            : "These are the abilities it can have. (Turn on HaX in PKHeX to pick any ability.)";
-        Controls.AddRange([search, note, list]);
+            ? "HaX is on, so you can give it any ability. Ones it can't normally have show as not legal. Click one to see what it does."
+            : "These are the abilities it can have. Click one to see what it does. (Turn on HaX to pick any ability.)";
+        give = W.P("Give it this ability", PillKind.Accent, (_, _) => { if (list.Selected?.Tag is int a) Apply(a); }, 16, 48);
+        detailCard.Controls.AddRange([detail, give]);
+        detailCard.Layout += (_, _) =>
+        {
+            var r = detailCard.Inner;
+            give.SetBounds(r.X, r.Bottom - 48, r.Width, 48);
+            detail.SetBounds(r.X, r.Y, r.Width, give.Top - 12 - r.Y);
+        };
+        Controls.AddRange([search, note, list, detailCard]);
     }
 
     public override void Reload() => Fill(true);
@@ -556,8 +616,8 @@ internal sealed class AbilityPage : EditorPage
             bool hidden = c.Text.EndsWith("(hidden ability)", StringComparison.Ordinal);
             rows.Add(new ListRow
             {
-                Title = ShowdownImporter.AbilityName(c.Value),
-                Sub = hidden ? "Hidden ability (rarer to find in the game)" : "Normal ability",
+                Title = ShowdownImporter.AbilityName(c.Value) + (c.Value == Pk.Ability ? "   ✓ has it" : ""),
+                Sub = (hidden ? "Hidden ability · " : "") + (BattleData.Ability(c.Value) ?? (hidden ? "rarer to find in the game" : "Normal ability")),
                 Right = pct > 0 ? $"{pct:0}%" : null,
                 Tag = c.Value,
             });
@@ -567,9 +627,29 @@ internal sealed class AbilityPage : EditorPage
             var ownIds = own.Select(c => c.Value).ToHashSet();
             var rest = Shell.Data.AllAbilities.Where(c => !ownIds.Contains(c.Value) && (query.Length == 0 || c.Text.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
             rows.Add(new ListRow { Header = true, Title = "Every other ability (HaX)", Sub = $"{rest.Count}" });
-            rows.AddRange(rest.Select(c => new ListRow { Title = c.Text, Tag = c.Value }));
+            rows.AddRange(rest.Select(c => new ListRow
+            {
+                Title = c.Text + (c.Value == Pk.Ability ? "   ✓ has it" : ""),
+                Sub = BattleData.Ability(c.Value),
+                Tag = c.Value,
+            }));
         }
-        list.SetRows(rows, r => r.Tag is int a && a == Pk.Ability, keepScroll);
+        var previous = list.Selected?.Tag as int?;
+        list.SetRows(rows, r => r.Tag is int a && a == (previous ?? Pk.Ability), keepScroll);
+        if (list.Selected is null && query.Length != 0)
+            list.MoveSelection(1);
+        ShowDetail(list.Selected?.Tag as int? ?? Pk.Ability);
+    }
+
+    private void ShowDetail(int ability)
+    {
+        var own = Shell.Data.GetAbilities(Pk.Species, Pk.Form);
+        var mineText = own.FirstOrDefault(c => c.Value == ability)?.Text;
+        string kind = mineText is null ? "Not one of its normal abilities (HaX)"
+            : mineText.EndsWith("(hidden ability)", StringComparison.Ordinal) ? "Hidden ability: rarer to find in the game" : $"One of {SpeciesName}'s normal abilities";
+        detail.Set(ShowdownImporter.AbilityName(ability), kind, BattleData.Ability(ability) ?? "No description for this ability.");
+        give.Enabled = ability != 0 && ability != Pk.Ability;
+        give.Text = ability == Pk.Ability ? "Already has it" : "Give it this ability";
     }
 
     private void Apply(int ability)
@@ -599,17 +679,39 @@ internal sealed class AbilityPage : EditorPage
     protected override void OnLayout(LayoutEventArgs levent)
     {
         base.OnLayout(levent);
-        int w = Math.Min(Width, 760);
+        int right = Math.Min(400, Width * 34 / 100);
+        int leftW = Width - right - 20;
         int y = 0;
         if (search.Visible)
         {
-            search.SetBounds(0, 0, Math.Min(360, w), 40);
+            search.SetBounds(0, 0, Math.Min(360, leftW), 40);
             y = 52;
         }
-        note.MaximumSize = new Size(w, 0);
+        note.MaximumSize = new Size(leftW, 0);
         note.Location = new Point(2, y);
         y = note.Bottom + 12;
-        list.SetBounds(0, y, w, Math.Max(80, Height - y));
+        list.SetBounds(0, y, leftW, Math.Max(80, Height - y));
+        detailCard.SetBounds(leftW + 20, 0, right, Math.Min(Height, 360));
+    }
+}
+
+internal sealed class AbilityInfoView : Drawn
+{
+    private string name = "", kind = "", text = "";
+
+    public void Set(string abilityName, string abilityKind, string description)
+    {
+        name = abilityName;
+        kind = abilityKind;
+        text = description;
+        Invalidate();
+    }
+
+    protected override void Draw(Graphics g)
+    {
+        Theme.Text(g, name, Theme.F(22, 2), Color.White, new RectangleF(0, 0, Width, 36), StringAlignment.Near);
+        Theme.Text(g, kind, Theme.F(13, 1), Theme.Muted, new RectangleF(0, 38, Width, 22), StringAlignment.Near);
+        Theme.Text(g, text, Theme.F(16, 0), Color.White, new RectangleF(0, 70, Width, Height - 70), StringAlignment.Near, StringAlignment.Near, true);
     }
 }
 

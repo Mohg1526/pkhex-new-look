@@ -33,8 +33,11 @@ Battle data used by the plugin
 Usage numbers (most-used moves, items, abilities and Pokémon) come from
 Smogon's battle statistics: https://www.smogon.com/stats/
 
-Move power, accuracy, categories and descriptions, and item descriptions,
-come from Pokémon Showdown, under this license:
+The list of ribbon and mark titles (like "the Peckish") was checked
+against Serebii's ribbon and mark pages: https://www.serebii.net/
+
+Move power, accuracy, categories and descriptions, and item and ability
+descriptions, come from Pokémon Showdown, under this license:
 
     The MIT License (MIT)
 

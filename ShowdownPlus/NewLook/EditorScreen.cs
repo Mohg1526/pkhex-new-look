@@ -74,6 +74,8 @@ internal sealed class EditorScreen : Screen
             yield return ("ability", "Ability");
         if (Work is ITeraType)
             yield return ("tera", "Tera Type");
+        if (RibbonsPage.Supported(Work))
+            yield return ("ribbons", "Ribbons");
         if (Shell.Data.GetForms(Work.Species).Count > 1)
             yield return ("form", "Form");
     }
@@ -91,6 +93,7 @@ internal sealed class EditorScreen : Screen
             "item" => new ItemPage(this),
             "ability" => new AbilityPage(this),
             "tera" => new TeraPage(this),
+            "ribbons" => new RibbonsPage(this),
             "form" => new FormPage(this),
             _ => new SummaryPage(this),
         };

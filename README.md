@@ -16,7 +16,11 @@ PKHeX opens in a new, simpler look (inspired by Pokémon Champions). PKHeX keeps
   - **Training**: EVs with + / − (hold to repeat), click-on-a-bar, Max, and one-click presets. IVs: "All perfect" or set each one.
   - **Moves**: pick a space, then a move. The moves players use most on that Pokémon come first, with how often they're used, like Showdown. Buttons above the list show only **Physical**, **Special** or **Status** moves (in Gen 1–3 games this follows the move's type, as those games do), and you can also filter by type. Each move shows its type, power, accuracy, PP and what it does.
   - **Nature**: a 5 × 5 grid. On Switch games it also sets the real nature, not just the mint (you can turn that off).
-  - **Item** (most used first, with descriptions), **Ability** (with how often each is picked; any ability in HaX), and **Form** when there's more than one.
+  - **Item**: most used first, then sorted into groups (Battle, Berries, Type boosts, Mega & Z, Evolution, Training, Mail). Items that do nothing when held (Poké Balls, medicine, TMs, treasures, evolution stones) are hidden unless you ask to see them.
+  - **Ability**: with how often each is picked, and what it does shown on the right. Any ability in HaX.
+  - **Tera Type** on Scarlet/Violet.
+  - **Ribbons**: every ribbon and mark with PKHeX's pictures, and the title it shows when sent out in battle (Sword/Shield and later). Ribbon and mark titles are from Serebii's lists.
+  - **Form** when there's more than one.
 - **Teams**: build teams of up to six, saved as Showdown text in `plugins\ShowdownPlus\Teams`. **Paste from Showdown** turns a copied team into a saved team; **Copy for Showdown** goes the other way. **Add team to my game** puts it in your party or boxes, only in empty spaces.
 - **Legal | HaX** (in the top bar): switches PKHeX between its normal mode (only what the game allows) and HaX (any ability, any move, stats and bag counts past the limits), right away, no restart. HaX asks first; going back to Legal doesn't. The open screen goes back to My Pokémon, so lists are rebuilt for the new mode. PKHeX starts in whichever mode you picked last (it's PKHeX's own "Force HaX on launch" setting, saved when PKHeX closes).
 - **Bag**: pockets on the left (each with its picture on a tile), the items in that pocket in the middle (search box, **+ Add an item**), and the picked item on the right: how many (− / +, 1, 10, Most) and **Hold to take it out of the bag**. Below: **Give me every item**, **Sort A–Z**, **Hold to empty this pocket**, **Undo changes**, **Save bag**. In HaX you can add any item and go past the normal limit. Limits PKHeX itself has: Gold/Silver/Crystal keep each TM in its own space, so TMs can't be taken out again (the screen says so); Scarlet/Violet and Z-A have a space for every item, so "adding" just sets a count. Every item has a picture: the same ones PKHeX's own bag uses (the newer artwork when that game's set has none), and the pocket's picture for the few items PKHeX has no picture for.
@@ -61,9 +65,9 @@ Imported Showdown teams get the same treatment, but with a strict rule: a Pokém
 
 - Usage numbers: [Smogon battle stats](https://www.smogon.com/stats/) (Gen 9: November 2026; Gen 8: October 2022), combined across the main formats. Older games use the closest of these.
 - "Popular in battles" (Add a Pokémon): the top 30 of Smogon's November 2026 usage ranking for each generation's OU format (`genNou-0.txt`), Pokémon Champions OU for Legends: Z-A, and BDSP Battle Festival doubles for BDSP. Kept as name lists in `NewLook\BattleData.cs` (`PopularNames`).
-- Move power, accuracy, categories and short descriptions, and item descriptions: [Pokémon Showdown](https://github.com/smogon/pokemon-showdown) (MIT licence).
+- Move power, accuracy, categories and short descriptions, and item and ability descriptions: [Pokémon Showdown](https://github.com/smogon/pokemon-showdown) (MIT licence).
 
-To rebuild it with newer stats, download the same files (Smogon `chaos` JSON files for each format; Showdown's `moves.json`, `items.js`, `data/text/moves.ts` and `data/text/items.ts`) into one folder, then run:
+To rebuild it with newer stats, download the same files (Smogon `chaos` JSON files for each format; Showdown's `moves.json`, `items.js`, `data/text/moves.ts`, `data/text/items.ts` and `data/text/abilities.ts`) into one folder, then run:
 
 ```powershell
 dotnet run --project tools\makedata -c Release -- <download folder> ShowdownPlus\Data\battle-data.json

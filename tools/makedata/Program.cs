@@ -131,6 +131,7 @@ Dictionary<string, string> Descriptions(string path)
 
 var moveText = Descriptions(Path.Combine(dl, "ps", "text_moves.ts"));
 var itemText = Descriptions(Path.Combine(dl, "ps", "text_items.ts"));
+var abilityText = Descriptions(Path.Combine(dl, "ps", "text_abilities.ts"));
 
 var moves = new JsonObject();
 using (var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(dl, "ps", "moves.json"))))
@@ -154,12 +155,17 @@ var items = new JsonObject();
 foreach (var (nid, text) in itemText)
     if (itemIds.TryGetValue(nid, out var id)) items[id.ToString()] = text;
 
+var abilities = new JsonObject();
+foreach (var (nid, text) in abilityText)
+    if (abilityIds.TryGetValue(nid, out var id)) abilities[id.ToString()] = text;
+
 var root = new JsonObject
 {
-    ["about"] = "Usage: Smogon (smogon.com/stats). Move and item data: Pokémon Showdown (MIT licence).",
+    ["about"] = "Usage: Smogon (smogon.com/stats). Move, item and ability data: Pokémon Showdown (MIT licence).",
     ["usageSource"] = new JsonObject { ["9"] = "Smogon battle stats, November 2026", ["8"] = "Smogon battle stats, October 2022" },
     ["moves"] = moves,
     ["items"] = items,
+    ["abilities"] = abilities,
     ["usage"] = new JsonObject
     {
         ["9"] = Usage(Path.Combine(dl, "gen9"), EntityContext.Gen9),
@@ -167,7 +173,7 @@ var root = new JsonObject
     },
 };
 File.WriteAllText(output, root.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-Console.WriteLine($"moves {moves.Count} (with text {moves.Count(m => ((JsonArray)m.Value!)[5]!.GetValue<string>().Length > 0)}), items {items.Count}, usage9 {root["usage"]!["9"]!.AsObject().Count}, usage8 {root["usage"]!["8"]!.AsObject().Count}, size {new FileInfo(output).Length / 1024} KB");
+Console.WriteLine($"moves {moves.Count} (with text {moves.Count(m => ((JsonArray)m.Value!)[5]!.GetValue<string>().Length > 0)}), items {items.Count}, abilities {abilities.Count}, usage9 {root["usage"]!["9"]!.AsObject().Count}, usage8 {root["usage"]!["8"]!.AsObject().Count}, size {new FileInfo(output).Length / 1024} KB");
 Console.WriteLine("unresolved forms (merged into the base form or skipped): " + string.Join(", ", unresolved.Take(60)) + (unresolved.Count > 60 ? $" ...+{unresolved.Count - 60}" : ""));
 var g = root["usage"]!["9"]!["445-0"];
 Console.WriteLine("Garchomp gen9: " + g?.ToJsonString());
