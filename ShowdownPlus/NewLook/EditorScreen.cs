@@ -72,6 +72,8 @@ internal sealed class EditorScreen : Screen
             yield return ("item", "Item");
         if (Work.Format >= 3)
             yield return ("ability", "Ability");
+        if (Work is ITeraType)
+            yield return ("tera", "Tera Type");
         if (Shell.Data.GetForms(Work.Species).Count > 1)
             yield return ("form", "Form");
     }
@@ -88,6 +90,7 @@ internal sealed class EditorScreen : Screen
             "nature" => new NaturePage(this),
             "item" => new ItemPage(this),
             "ability" => new AbilityPage(this),
+            "tera" => new TeraPage(this),
             "form" => new FormPage(this),
             _ => new SummaryPage(this),
         };
@@ -997,5 +1000,104 @@ internal sealed class NaturePage : EditorPage
             for (int c = 0; c < 5; c++)
                 cells[row * 5 + c].SetBounds(r.X + labelW + gap + c * (colW + gap), y, colW, rowH);
         }
+    }
+}
+
+/// <summary>Tera Type (Scarlet/Violet): the type it turns into when it Terastallizes.</summary>
+internal sealed class TeraPage : EditorPage
+{
+    private readonly Card card = new("Tera Type: the type it turns into when it Terastallizes");
+    private readonly List<Pill> cells = [];
+    private readonly Label pick = W.L("", 20, 2, Color.White);
+    private readonly Label note = W.L("", 14, 1, Theme.Muted);
+    private readonly Pill revert;
+    private readonly bool locked;
+
+    public TeraPage(EditorScreen ed) : base(ed)
+    {
+        var types = GameInfo.Strings.types;
+        var values = Enumerable.Range(0, TeraTypeUtil.MaxType + 1).Select(i => (byte)i).Append(TeraTypeUtil.Stellar);
+        foreach (var v in values)
+        {
+            string name = v == TeraTypeUtil.Stellar ? types[TeraTypeUtil.StellarTypeDisplayStringIndex] : types[v];
+            var p = new Pill(name, PillKind.Light) { FontPx = 16, Radius = 12, Tag = v };
+            try { p.Icon = Sprites.Type(v == TeraTypeUtil.Stellar ? TeraTypeUtil.StellarTypeDisplayStringIndex : v); }
+            catch { p.Icon = null; }
+            p.Click += (_, _) => Apply(v);
+            cells.Add(p);
+            card.Controls.Add(p);
+        }
+        card.Layout += (_, _) => LayoutGrid();
+        locked = !TeraTypeUtil.CanChangeTeraType(Pk.Species) && !Ed.HaX;
+        revert = W.P("Go back to the Tera Type it was caught with", PillKind.Dark, (_, _) => Revert(), 14);
+        Controls.AddRange([card, pick, note, revert]);
+    }
+
+    private ITeraType T => (ITeraType)Pk;
+
+    private void Apply(byte type)
+    {
+        if (locked)
+        {
+            Shell.Say($"{SpeciesName}'s Tera Type can't be changed in the game. (Turn on HaX to change it anyway.)");
+            return;
+        }
+        if ((byte)T.GetTeraType() == type)
+            return;
+        T.SetTeraType(type);
+        Ed.Changed();
+    }
+
+    private void Revert()
+    {
+        T.TeraTypeOverride = (MoveType)TeraTypeUtil.OverrideNone;
+        Ed.Changed();
+    }
+
+    public override void Reload()
+    {
+        byte now = (byte)T.GetTeraType();
+        foreach (var p in cells)
+        {
+            p.Selected = (byte)p.Tag! == now;
+            p.Enabled = !locked || p.Selected;
+        }
+        var types = GameInfo.Strings.types;
+        string Name(byte v) => v == TeraTypeUtil.Stellar ? types[TeraTypeUtil.StellarTypeDisplayStringIndex] : v < types.Length ? types[v] : "?";
+        byte orig = (byte)T.TeraTypeOriginal;
+        byte over = (byte)T.TeraTypeOverride;
+        bool changed = over != TeraTypeUtil.OverrideNone && over != orig;
+        pick.Text = $"Tera Type: {Name(now)}";
+        note.Text = locked
+            ? $"{SpeciesName} always has this Tera Type in the game, so it can't be changed. Turn on HaX to change it anyway."
+            : changed
+                ? $"It was caught with {Name(orig)}, and changed to {Name(over)}, like using Tera Shards in the game."
+                : $"This is the Tera Type it was caught with. Picking another one works like using Tera Shards in the game.";
+        revert.Visible = changed;
+        PerformLayout();
+        Invalidate(true);
+    }
+
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+        int rows = (cells.Count + 4) / 5;
+        int gridH = Math.Min(Height - 110, Card.Head + 12 + rows * 62 + 14);
+        card.SetBounds(0, 0, Width, gridH);
+        pick.Location = new Point(4, card.Bottom + 18);
+        revert.Location = new Point(Width - revert.Width, card.Bottom + 14);
+        note.MaximumSize = new Size(Math.Max(200, Width - 8), 0);
+        note.Location = new Point(4, pick.Bottom + 8);
+    }
+
+    private void LayoutGrid()
+    {
+        var r = card.Inner;
+        int gap = 10, cols = 5;
+        int rows = (cells.Count + cols - 1) / cols;
+        int colW = (r.Width - gap * (cols - 1)) / cols;
+        int rowH = Math.Min(52, (r.Height - gap * (rows - 1)) / rows);
+        for (int i = 0; i < cells.Count; i++)
+            cells[i].SetBounds(r.X + (i % cols) * (colW + gap), r.Y + (i / cols) * (rowH + gap), colW, rowH);
     }
 }
