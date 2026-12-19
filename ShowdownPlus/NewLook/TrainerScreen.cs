@@ -28,12 +28,16 @@ internal sealed class TrainerScreen : Screen
     private readonly Label moreText = W.L("", 14, 1, Theme.Muted);
     private readonly Pill openFull;
 
-    // Your own picture (Scarlet/Violet only; it shows in PKHeX, not in the game)
-    private readonly TrainerPhotoView photo = new();
-    private readonly Label photoHead = W.L("Your picture", 17, 2, Color.White);
-    private readonly Label photoNote = W.L("Pick any picture from your computer, or drop one on the frame. It only shows here in PKHeX, not in the game.", 13, 1, Theme.Muted);
-    private readonly Pill photoPick, photoRemove;
-    private bool PhotoOn => SAV is SAV9SV;
+    // Scarlet/Violet's trainer card pictures (in the save, so they change in the game)
+    private readonly TrainerPhotoView photoView = new() { EmptyText = "No card photo", AccessibleName = "Card photo" };
+    private readonly TrainerPhotoView iconView = new() { EmptyText = "No icon", AccessibleName = "Icon" };
+    private readonly Card picCard = new("Trainer card pictures");
+    private readonly Label photoNote = W.L("These change the real pictures in your game. Pick a picture from your computer or drop it on a frame. Other players can see your icon online.", 13, 1, Theme.Muted);
+    private readonly Label photoCap = W.L("Card photo", 13, 2, Color.White), iconCap = W.L("Icon", 13, 2, Color.White);
+    private readonly Pill photoPick, iconPick, photoBack, iconBack;
+    private byte[]? newPhoto, newIcon;
+    private Size? photoSize, iconSize;
+    private bool PhotoOn => SAV is SAV9SV && (photoSize is not null || iconSize is not null);
 
     // Badges, Points, Extras
     private readonly Card badgeCard = new("Badges");
@@ -74,11 +78,16 @@ internal sealed class TrainerScreen : Screen
             Numbers(f);
         foreach (var f in new[] { name, tid, sid, money, hours, minutes, seconds })
             f.Box.TextChanged += (_, _) => UpdateButtons();
-        photoPick = W.P("Choose a picture…", PillKind.Light, (_, _) => PickPhoto(), 14, 40);
-        photoRemove = W.P("Remove it", PillKind.Dark, (_, _) => RemovePhoto(), 14, 40);
-        photo.Click += (_, _) => PickPhoto();
-        photo.Dropped += file => UsePhoto(file);
-        card.Controls.AddRange([photo, photoHead, photoNote, photoPick, photoRemove]);
+        photoPick = W.P("Choose a picture…", PillKind.Light, (_, _) => PickPicture(SVPictures.Photo), 13, 34);
+        iconPick = W.P("Choose…", PillKind.Light, (_, _) => PickPicture(SVPictures.Icon), 13, 34);
+        photoBack = W.P("Use the first one again", PillKind.Dark, (_, _) => FirstPicture(SVPictures.Photo), 13, 34);
+        iconBack = W.P("First one", PillKind.Dark, (_, _) => FirstPicture(SVPictures.Icon), 13, 34);
+        photoView.Click += (_, _) => PickPicture(SVPictures.Photo);
+        iconView.Click += (_, _) => PickPicture(SVPictures.Icon);
+        photoView.Dropped += file => UsePicture(SVPictures.Photo, file);
+        iconView.Dropped += file => UsePicture(SVPictures.Icon, file);
+        picCard.Controls.AddRange([photoNote, photoCap, iconCap, photoView, iconView, photoPick, iconPick, photoBack, iconBack]);
+        picCard.Layout += (_, _) => LayoutPictures();
         card.Controls.AddRange([name, boy, girl, tid, sid, idNote, money, hours, minutes, seconds, note]);
         card.Layout += (_, _) => LayoutCard();
 
@@ -102,7 +111,7 @@ internal sealed class TrainerScreen : Screen
         extrasCard.Controls.Add(extrasIntro);
         extrasCard.Layout += (_, _) => LayoutExtras();
 
-        Body.Controls.AddRange([tabs, card, moreCard, badgeCard, pointsCard, extrasCard]);
+        Body.Controls.AddRange([tabs, card, moreCard, picCard, badgeCard, pointsCard, extrasCard]);
 
         undo = Footer.AddRight(W.P("Undo changes", PillKind.Link, (_, _) => ReadSave(), 15));
         save = Footer.AddRight(W.P("Save trainer", PillKind.Accent, (_, _) => Save(), 16));
@@ -202,6 +211,7 @@ internal sealed class TrainerScreen : Screen
         tab = id;
         card.Visible = id == "card";
         moreCard.Visible = id == "card" && Shell.Host.GameTools().Any(t => t.Id == "B_OpenTrainerInfo");
+        picCard.Visible = id == "card" && PhotoOn;
         badgeCard.Visible = id == "badges";
         pointsCard.Visible = id == "points";
         extrasCard.Visible = id == "extras";
@@ -209,7 +219,7 @@ internal sealed class TrainerScreen : Screen
         tabs.Glide.MoveTo(tabPills.First(t => t.Id == id).Pill);
         UpdateButtons();
         Body.PerformLayout();
-        foreach (var c in new Control[] { card, moreCard, badgeCard, pointsCard, extrasCard })
+        foreach (var c in new Control[] { card, moreCard, picCard, badgeCard, pointsCard, extrasCard })
             if (c.Visible)
                 c.PerformLayout();
         Invalidate(true);
@@ -244,7 +254,7 @@ internal sealed class TrainerScreen : Screen
         || Changed(tid, oTid) || Changed(sid, oSid) || Changed(money, oMoney)
         || Changed(hours, Wide(oHours)) || Changed(minutes, Wide(oMinutes)) || Changed(seconds, Wide(oSeconds));
 
-    private bool Dirty => CardDirty
+    private bool Dirty => CardDirty || newPhoto is not null || newIcon is not null
         || badgeSets.Any(b => b.Now != b.Was)
         || counters.Any(c => c.Changed)
         || extras.Any(e => e.Picked);
@@ -341,6 +351,14 @@ internal sealed class TrainerScreen : Screen
                     if (c.Get() != v) // some saves have the spot for it but don't keep what's written there
                         throw new InvalidOperationException("didn't stick");
                 });
+
+        if (SAV is SAV9SV sv)
+        {
+            if (newPhoto is { } np)
+                Try("card photo", () => SVPictures.Write(sv, SVPictures.Photo, np));
+            if (newIcon is { } ni)
+                Try("icon", () => SVPictures.Write(sv, SVPictures.Icon, ni));
+        }
 
         var did = new List<string>();
         foreach (var e in extras.Where(e => e.Picked))
@@ -851,73 +869,121 @@ internal sealed class TrainerScreen : Screen
             tabs.SetBounds(a.X, a.Y, Math.Min(a.Width, size.Width), size.Height);
             top = tabs.Bottom + 16;
         }
-        bool more = moreCard.Visible;
-        int right = more ? Math.Min(380, a.Width * 32 / 100) : 0;
-        int left = Math.Min(680, a.Width - (more ? right + gap : 0));
+        bool more = moreCard.Visible, pics = picCard.Visible;
+        int right = more || pics ? Math.Min(400, a.Width * 34 / 100) : 0;
+        int left = Math.Min(680, a.Width - (right > 0 ? right + gap : 0));
         card.SetBounds(a.X, top, left, card.Height > 100 ? card.Height : 470);
+        int ry = top;
         if (more)
-            moreCard.SetBounds(card.Right + gap, top, right, moreCard.Height > 100 ? moreCard.Height : 220);
+        {
+            moreCard.SetBounds(card.Right + gap, ry, right, moreCard.Height > 100 ? moreCard.Height : 220);
+            ry = moreCard.Bottom + gap;
+        }
+        if (pics)
+            picCard.SetBounds(card.Right + gap, ry, right, picCard.Height > 100 ? picCard.Height : 330);
         badgeCard.SetBounds(a.X, top, Math.Min(900, a.Width), badgeCard.Height > 100 ? badgeCard.Height : 400);
         pointsCard.SetBounds(a.X, top, Math.Min(680, a.Width), pointsCard.Height > 100 ? pointsCard.Height : 300);
         extrasCard.SetBounds(a.X, top, Math.Min(1000, a.Width), extrasCard.Height > 100 ? extrasCard.Height : 400);
     }
 
-    private string PhotoKey => TrainerPictures.Key(SAV);
-
     private void LoadPhoto()
     {
-        foreach (var c in new Control[] { photo, photoHead, photoNote, photoPick, photoRemove })
-            c.Visible = PhotoOn;
-        if (!PhotoOn)
-            return;
-        photo.Image = TrainerPictures.Load(Shell.Host.DataFolder, PhotoKey);
-        photoRemove.Visible = photo.Image is not null;
-        photoPick.Text = photo.Image is null ? "Choose a picture…" : "Change picture…";
-        photoPick.Fit();
-        card.PerformLayout();
-    }
-
-    private void PickPhoto()
-    {
-        using var ofd = new OpenFileDialog { Title = "Pick a picture for your trainer card", Filter = TrainerPictures.Filter };
-        if (ofd.ShowDialog(FindForm()) == DialogResult.OK)
-            UsePhoto(ofd.FileName);
-    }
-
-    private void UsePhoto(string file)
-    {
-        var error = TrainerPictures.Store(Shell.Host.DataFolder, PhotoKey, file);
-        if (error is not null)
+        newPhoto = newIcon = null;
+        photoSize = iconSize = null;
+        if (SAV is SAV9SV sv)
         {
-            Shell.Say(error);
+            photoSize = SVPictures.SizeOf(sv, SVPictures.Photo);
+            iconSize = SVPictures.SizeOf(sv, SVPictures.Icon);
+            photoView.Image = photoSize is { } ps ? SVPictures.Decode(SVPictures.Read(sv, SVPictures.Photo), ps) : null;
+            iconView.Image = iconSize is { } isz ? SVPictures.Decode(SVPictures.Read(sv, SVPictures.Icon), isz) : null;
+        }
+        bool on = PhotoOn;
+        photoCap.Visible = photoView.Visible = photoPick.Visible = photoBack.Visible = on && photoSize is not null;
+        iconCap.Visible = iconView.Visible = iconPick.Visible = iconBack.Visible = on && iconSize is not null;
+        picCard.PerformLayout();
+    }
+
+    private void PickPicture(SVPictures.Kind kind)
+    {
+        using var ofd = new OpenFileDialog { Title = $"Pick a picture for your {kind.Name}", Filter = SVPictures.Filter };
+        if (ofd.ShowDialog(FindForm()) == DialogResult.OK)
+            UsePicture(kind, ofd.FileName);
+    }
+
+    private void UsePicture(SVPictures.Kind kind, string file)
+    {
+        var size = kind == SVPictures.Photo ? photoSize : iconSize;
+        if (size is not { } sz)
+            return;
+        byte[] data;
+        try { data = SVPictures.FromFile(file, sz); }
+        catch (Exception ex) when (ex is ArgumentException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException)
+        {
+            Shell.Say("That file isn't a picture PKHeX can read. Try a PNG or JPG.", "Trainer");
             return;
         }
-        LoadPhoto();
-        photo.Pulse();
+        catch (Exception ex)
+        {
+            Shell.Say("Couldn't use that picture: " + ex.Message, "Trainer");
+            return;
+        }
+        SetPending(kind, data, sz);
     }
 
-    private void RemovePhoto()
+    private void FirstPicture(SVPictures.Kind kind)
     {
-        TrainerPictures.Remove(Shell.Host.DataFolder, PhotoKey);
-        LoadPhoto();
+        var size = kind == SVPictures.Photo ? photoSize : iconSize;
+        if (size is not { } sz || SAV is not SAV9SV sv || SVPictures.Read(sv, kind, initial: true) is not { } first || first.Length != sz.Width * sz.Height / 2)
+            return;
+        SetPending(kind, first, sz);
+    }
+
+    private void SetPending(SVPictures.Kind kind, byte[] data, Size size)
+    {
+        var view = kind == SVPictures.Photo ? photoView : iconView;
+        if (kind == SVPictures.Photo)
+            newPhoto = data;
+        else
+            newIcon = data;
+        view.Image = SVPictures.Decode(data, size); // exactly what the game will show
+        view.Pulse();
+        UpdateButtons();
+    }
+
+    private void LayoutPictures()
+    {
+        var r = picCard.Inner;
+        photoNote.MaximumSize = new Size(r.Width, 0);
+        photoNote.Location = new Point(r.X, r.Y);
+        int top = photoNote.Bottom + 12, x = r.X, bottom = top;
+        int frameH = 112;
+        int need = 0;
+        foreach (var sz in new[] { photoSize, iconSize })
+            if (sz is { } z)
+                need += (int)Math.Round(frameH * (double)z.Width / z.Height) + 16;
+        if (need - 16 > r.Width && need > 0)
+            frameH = (int)(frameH * (double)(r.Width - 16) / (need - 16));
+        void Column(Label cap, TrainerPhotoView view, Pill pick, Pill back, Size? size)
+        {
+            if (!view.Visible || size is not { } sz)
+                return;
+            int w = (int)Math.Round(frameH * (double)sz.Width / sz.Height);
+            cap.Location = new Point(x, top);
+            view.SetBounds(x, cap.Bottom + 4, w, frameH);
+            pick.SetBounds(x, view.Bottom + 8, w, 34);
+            back.SetBounds(x, pick.Bottom + 6, w, 34);
+            x += w + 16;
+            bottom = Math.Max(bottom, back.Bottom);
+        }
+        Column(photoCap, photoView, photoPick, photoBack, photoSize);
+        Column(iconCap, iconView, iconPick, iconBack, iconSize);
+        Fit(picCard, bottom);
     }
 
     private void LayoutCard()
     {
         var r = card.Inner;
         int y = r.Y, gap = 12;
-        if (photo.Visible)
-        {
-            const int side = 150;
-            photo.SetBounds(r.X, y, side, side);
-            int tx = r.X + side + 18, tw = r.Right - tx;
-            photoHead.Location = new Point(tx, y + 4);
-            photoNote.MaximumSize = new Size(Math.Max(80, tw), 0);
-            photoNote.Location = new Point(tx, photoHead.Bottom + 6);
-            photoPick.Location = new Point(tx, Math.Max(photoNote.Bottom + 12, y + side - 40));
-            photoRemove.Location = new Point(photoPick.Right + 8, photoPick.Top);
-            y += Math.Max(side, photoPick.Bottom - y) + 20;
-        }
         if (name.Visible)
         {
             int nw = boy.Visible ? r.Width - boy.Width - girl.Width - 2 * gap : r.Width;
