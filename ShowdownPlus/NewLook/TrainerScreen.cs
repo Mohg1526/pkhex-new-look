@@ -28,6 +28,13 @@ internal sealed class TrainerScreen : Screen
     private readonly Label moreText = W.L("", 14, 1, Theme.Muted);
     private readonly Pill openFull;
 
+    // Your own picture (Scarlet/Violet only; it shows in PKHeX, not in the game)
+    private readonly TrainerPhotoView photo = new();
+    private readonly Label photoHead = W.L("Your picture", 17, 2, Color.White);
+    private readonly Label photoNote = W.L("Pick any picture from your computer, or drop one on the frame. It only shows here in PKHeX, not in the game.", 13, 1, Theme.Muted);
+    private readonly Pill photoPick, photoRemove;
+    private bool PhotoOn => SAV is SAV9SV;
+
     // Badges, Points, Extras
     private readonly Card badgeCard = new("Badges");
     private readonly Pill allBadges, noBadges;
@@ -67,6 +74,11 @@ internal sealed class TrainerScreen : Screen
             Numbers(f);
         foreach (var f in new[] { name, tid, sid, money, hours, minutes, seconds })
             f.Box.TextChanged += (_, _) => UpdateButtons();
+        photoPick = W.P("Choose a picture…", PillKind.Light, (_, _) => PickPhoto(), 14, 40);
+        photoRemove = W.P("Remove it", PillKind.Dark, (_, _) => RemovePhoto(), 14, 40);
+        photo.Click += (_, _) => PickPhoto();
+        photo.Dropped += file => UsePhoto(file);
+        card.Controls.AddRange([photo, photoHead, photoNote, photoPick, photoRemove]);
         card.Controls.AddRange([name, boy, girl, tid, sid, idNote, money, hours, minutes, seconds, note]);
         card.Layout += (_, _) => LayoutCard();
 
@@ -163,6 +175,7 @@ internal sealed class TrainerScreen : Screen
         note.Visible = gone.Count > 0;
 
         card.Title = string.IsNullOrWhiteSpace(oName) ? "Trainer card" : $"{oName}'s trainer card";
+        LoadPhoto();
 
         ReadBadges();
         ReadCounters();
@@ -849,10 +862,62 @@ internal sealed class TrainerScreen : Screen
         extrasCard.SetBounds(a.X, top, Math.Min(1000, a.Width), extrasCard.Height > 100 ? extrasCard.Height : 400);
     }
 
+    private string PhotoKey => TrainerPictures.Key(SAV);
+
+    private void LoadPhoto()
+    {
+        foreach (var c in new Control[] { photo, photoHead, photoNote, photoPick, photoRemove })
+            c.Visible = PhotoOn;
+        if (!PhotoOn)
+            return;
+        photo.Image = TrainerPictures.Load(Shell.Host.DataFolder, PhotoKey);
+        photoRemove.Visible = photo.Image is not null;
+        photoPick.Text = photo.Image is null ? "Choose a picture…" : "Change picture…";
+        photoPick.Fit();
+        card.PerformLayout();
+    }
+
+    private void PickPhoto()
+    {
+        using var ofd = new OpenFileDialog { Title = "Pick a picture for your trainer card", Filter = TrainerPictures.Filter };
+        if (ofd.ShowDialog(FindForm()) == DialogResult.OK)
+            UsePhoto(ofd.FileName);
+    }
+
+    private void UsePhoto(string file)
+    {
+        var error = TrainerPictures.Store(Shell.Host.DataFolder, PhotoKey, file);
+        if (error is not null)
+        {
+            Shell.Say(error);
+            return;
+        }
+        LoadPhoto();
+        photo.Pulse();
+    }
+
+    private void RemovePhoto()
+    {
+        TrainerPictures.Remove(Shell.Host.DataFolder, PhotoKey);
+        LoadPhoto();
+    }
+
     private void LayoutCard()
     {
         var r = card.Inner;
         int y = r.Y, gap = 12;
+        if (photo.Visible)
+        {
+            const int side = 150;
+            photo.SetBounds(r.X, y, side, side);
+            int tx = r.X + side + 18, tw = r.Right - tx;
+            photoHead.Location = new Point(tx, y + 4);
+            photoNote.MaximumSize = new Size(Math.Max(80, tw), 0);
+            photoNote.Location = new Point(tx, photoHead.Bottom + 6);
+            photoPick.Location = new Point(tx, Math.Max(photoNote.Bottom + 12, y + side - 40));
+            photoRemove.Location = new Point(photoPick.Right + 8, photoPick.Top);
+            y += Math.Max(side, photoPick.Bottom - y) + 20;
+        }
         if (name.Visible)
         {
             int nw = boy.Visible ? r.Width - boy.Width - girl.Width - 2 * gap : r.Width;
